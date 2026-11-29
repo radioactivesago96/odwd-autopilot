@@ -127,6 +127,14 @@
       return { ok: !missing.length, missing, loggedOut: !!document.querySelector('input[type="password"]') };
     },
 
+    openLogout() {
+      const link = Array.from(document.querySelectorAll('a[href]')).find((a) => /^\s*log\s*out\s*$/i.test(a.textContent || ''));
+      if (!link) return false;
+      window.confirm = () => true; // nobody is there to answer
+      setTimeout(() => link.click(), 0);
+      return true;
+    },
+
     openDashboard() {
       const link = Array.from(document.querySelectorAll('a[href]')).find((a) => /^\s*dashboard\s*$/i.test(a.textContent || ''));
       if (!link) return false;

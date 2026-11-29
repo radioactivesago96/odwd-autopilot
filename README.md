@@ -3,9 +3,31 @@
 Types laboratory, nurse and nurse attendant duty entries into the Online Daily Work Diary
 (http://www.misocc-hrmis.net/odwd/index.php) and saves them.
 
-The program is one file: `ODWD-Autopilot-1.6.0.exe`. Copy it anywhere, including a USB stick,
-and open it. Nothing is installed. It makes a folder named `ODWD-Autopilot-data` beside itself
-for your settings and duties.
+The program is one file: `ODWD-Autopilot.exe`
+([download the newest](https://github.com/radioactivesago96/odwd-autopilot/releases/latest/download/ODWD-Autopilot.exe)).
+Copy it anywhere, including a USB stick, and open it. Nothing is installed. It makes a folder
+named `ODWD-Autopilot-data` beside itself for your settings and duties.
+
+## Updates
+From version 1.7.0 the app updates itself. After the start screen it asks GitHub for a newer
+version and downloads it beside the program. It **installs when you close the app**, or at once
+with **Restart now**; the file keeps its name, so shortcuts still work. **About** shows the version
+and has **Check for updates**.
+
+- Version 1.6.0 or older cannot update itself: download the newest file once and use that.
+- The folder must allow saving files. The download is about 60 MB.
+- A download is used only if its size and SHA-256 match what GitHub reports. The app is not
+  signed, so whoever can publish releases in this repository controls what it installs.
+
+## Automatic logout
+After **5 minutes without use** the app logs out of the diary, so the next person cannot save into
+your account. All duties are unticked at the same time.
+
+- "Use" means the app is the active window and the mouse or keyboard is moving.
+- A running autopilot counts as use. A paused one, or **F6** waiting for you to click Save Task,
+  does not: it is stopped, and nothing is saved for you.
+- A duty form you were filling in stays open. An open preview is closed.
+- It cannot protect an account used in another browser. Log out there yourself.
 
 ## Start screen
 Every launch plays a short animated start screen (click or press a key to skip it), then a
@@ -145,7 +167,10 @@ Do not press Save, or open another page, while the app is typing. It will stop.
     npm test
     npm run e2e:site        (clear ELECTRON_RUN_AS_NODE first)
     npm run e2e:app
-    npm run build           → dist/ODWD-Autopilot-<version>.exe
+    npm run e2e:idle
+    npm run build           → dist/ODWD-Autopilot.exe
+
+A release for the updater has a tag `v<version>` and one file named `ODWD-Autopilot.exe`.
 
 On Node 24 Electron's installer may leave `node_modules/electron/dist` incomplete. Extract the
 downloaded zip from `%LOCALAPPDATA%\electron\Cache` into that folder and write `electron.exe`

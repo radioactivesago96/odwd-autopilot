@@ -144,6 +144,14 @@ function createController({ store, driver, now, emit, sleep, warning = '' }) {
     allowPossible(a) {
       edit(a.dutyId, (d) => ({ ...d, entries: d.entries.map((e) => (e.id === a.entryId ? { ...e, allowPossible: !!a.value } : e)) }));
     },
+    // Sent after the app logged out by itself: whoever comes next starts with nothing ticked.
+    idleLogout(a) {
+      duties = duties.map((d) => ({ ...d, selected: false }));
+      site = 'login';
+      run = null;
+      message = 'Logged out after ' + a.minutes + (a.minutes === 1 ? ' minute' : ' minutes') +
+        ' without use. Your duties are unticked so they are not sent to the wrong account.';
+    },
     settings(a) {
       const next = { ...settings, wording: { ...settings.wording, ...a.patch.wording } };
       for (const [key, [low, high]] of Object.entries(LIMITS)) {

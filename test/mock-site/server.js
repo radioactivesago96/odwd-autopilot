@@ -8,7 +8,7 @@ const time12 = (value) => {
   return String(h % 12 || 12).padStart(2, '0') + ':' + String(m).padStart(2, '0') + ' ' + (h >= 12 ? 'PM' : 'AM');
 };
 const page = (title, body) => '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + title + '</title></head><body>' +
-  '<nav><a href="/odwd/index.php">Dashboard</a> <a href="/odwd/daily.php">Daily Logs</a></nav>' + body + '</body></html>';
+  '<nav><a href="/odwd/index.php">Dashboard</a> <a href="/odwd/daily.php">Daily Logs</a> <a href="/odwd/logout.php">Logout</a></nav>' + body + '</body></html>';
 
 const loginPage = () => '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Login - Work Diary</title></head><body>' +
   '<form method="POST" action="/odwd/index.php"><input name="username" id="username"><input type="password" name="password" id="password">' +
@@ -42,6 +42,7 @@ function logsPage(saved, start, end) {
 
 function start() {
   const saved = [];
+  let logouts = 0;
   const flags = { failNext: false, logout: false, dropSave: false, reloadOnSave: false, noNight: false, editing: false };
 
   const server = http.createServer((req, res) => {
@@ -65,6 +66,10 @@ function start() {
         if (!flags.dropSave) saved.push(JSON.parse(body));
         return send(200, 'ok');
       }
+      if (url.pathname === '/odwd/logout.php') {
+        if (signedIn) logouts++;
+        return send(302, '', { 'set-cookie': 'sid=0; path=/', location: '/odwd/index.php' });
+      }
       if (!signedIn) return send(200, loginPage());
       if (url.pathname === '/odwd/view_logs_detail.php') {
         return send(200, logsPage(saved, url.searchParams.get('start'), url.searchParams.get('end')));
@@ -78,6 +83,7 @@ function start() {
     server.listen(0, '127.0.0.1', () => resolve({
       url: 'http://127.0.0.1:' + server.address().port,
       saved: () => saved.slice(),
+      logouts: () => logouts,
       clear: () => { saved.length = 0; },
       set: (change) => Object.assign(flags, change),
       close: () => server.close()

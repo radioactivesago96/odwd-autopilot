@@ -292,7 +292,7 @@ async function main() {
   console.log('about');
   await click('#about');
   await until('logo', () => ui('const img = document.querySelector("#logo"); return !!img && img.complete && img.naturalWidth === 480'), 3000);
-  assert.match(await text('#sheet'), /ODWD Autopilot 1\.6\.0/);
+  assert.match(await text('#sheet'), /ODWD Autopilot 1\.7\.0/);
   assert.match(await text('#sheet'), /Made by sago/);
   await shot('6f-about.png');
   await click('#about-close');

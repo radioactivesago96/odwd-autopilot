@@ -150,6 +150,17 @@ test('the Human speed is kept and used for the run', async () => {
   assert.deepEqual(paces, Array(5).fill('human'));
 });
 
+test('after an idle logout nothing stays ticked for the next person', async () => {
+  const { controller, dir } = setup();
+  await add(controller, '2026-11-01');
+  await add(controller, '2026-11-03');
+  const state = await controller.dispatch({ type: 'idleLogout', minutes: 5 });
+  assert.deepEqual(state.duties.map((d) => d.selected), [false, false]);
+  assert.match(state.warning, /Logged out after 5 minutes/);
+  assert.equal(state.site, 'login');
+  assert.deepEqual(createStore(dir).load().duties.map((d) => d.selected), [false, false]);
+});
+
 test('the section chosen is used for new duties, and each section keeps its own layout', async () => {
   const { controller, dir } = setup();
   let state = controller.state();

@@ -1,5 +1,6 @@
 'use strict';
-const { app, BrowserWindow, BrowserView, ipcMain, session, dialog } = require('electron');
+const { app, BrowserWindow, BrowserView, ipcMain, session, dialog, net, powerMonitor } = require('electron');
+const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -8,10 +9,34 @@ const { resolveDataDir, createStore } = require('./store');
 const { isAllowed, SITE } = require('./guard');
 const { createDriver } = require('./driver');
 const { createController } = require('./controller');
+const U = require('./updater');
+const { createIdleWatch } = require('../core/idle');
 const { version } = require('../../package.json');
 
 const PANEL_WIDTH = 340;
 const dev = !app.isPackaged;
+const IDLE_MS = (dev && Number(process.env.ODWD_IDLE_MS)) || 5 * 60 * 1000;
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function startDetached(file, env, args = []) {
+  const child = spawn(file, args, { detached: true, stdio: 'ignore', env });
+  child.on('error', () => {}); // the update is tried again at a later start
+  child.unref();
+}
+
+// An answer from the internet as { status, stream }, using the PC's proxy settings.
+function fetchUrl(url) {
+  return new Promise((resolve, reject) => {
+    const request = net.request({ url, redirect: 'follow' });
+    const timer = setTimeout(() => { reject(new Error('No answer.')); request.abort(); }, 30000);
+    request.on('response', (response) => { clearTimeout(timer); resolve({ status: response.statusCode, stream: response }); });
+    request.on('error', (error) => { clearTimeout(timer); reject(error); });
+    request.end();
+  });
+}
+
+// Started by an update: this downloaded program copies itself over the old one, without a window.
+const job = dev ? null : U.applyRequest(process.argv, process.env);
 const home = (dev && process.env.ODWD_URL) || 'http://www.misocc-hrmis.net/odwd/index.php';
 const siteHost = dev && process.env.ODWD_URL ? new URL(home).hostname : SITE;
 
@@ -22,10 +47,16 @@ const data = dev && process.env.ODWD_DATA
 // The browser's own files go to a temporary folder; the login itself is only ever in memory.
 const sessionDir = dev && process.env.ODWD_DATA
   ? path.join(process.env.ODWD_DATA, 'session')
-  : path.join(os.tmpdir(), 'odwd-autopilot-session');
+  : path.join(os.tmpdir(), job ? 'odwd-autopilot-update' : 'odwd-autopilot-session');
 app.setPath('userData', sessionDir);
 
-if (!app.requestSingleInstanceLock()) app.quit();
+if (job) {
+  app.disableHardwareAcceleration();
+  app.on('window-all-closed', () => {});
+  app.whenReady()
+    .then(() => U.runApply({ ...job, env: process.env, start: startDetached, sleep }))
+    .finally(() => app.quit());
+} else if (!app.requestSingleInstanceLock()) app.quit();
 else start();
 
 function start() {
@@ -35,8 +66,25 @@ function start() {
   const blocked = new Set();
   let siteError = '';
   let entered = false; // the start screen has been closed
+  let site = null;
+  let driver = null;
+  let loggingOut = false;
+  let relaunch = false; // "Restart now" was chosen
 
-  const full = (state) => ({ ...state, version, shifts: D.SHIFTS, blocked: [...blocked], siteError });
+  // Updates work for the portable exe only: that file is what gets replaced.
+  const program = dev ? process.env.ODWD_UPDATE_EXE : process.env.PORTABLE_EXECUTABLE_FILE;
+  const latest = dev ? process.env.ODWD_UPDATE_URL : undefined;
+  const updater = program && path.basename(program) !== U.UPDATE_NAME && (!dev || latest)
+    ? U.createUpdater({
+      fetch: fetchUrl, dir: path.dirname(program), currentVersion: version, onChange: () => refresh(),
+      latest, prefix: dev ? new URL(latest).origin + '/' : undefined
+    })
+    : null;
+
+  const full = (state) => ({
+    ...state, version, shifts: D.SHIFTS, blocked: [...blocked], siteError,
+    update: updater ? updater.state() : { status: 'off' }
+  });
   const send = (channel, payload) => { if (win && !win.isDestroyed()) win.webContents.send(channel, payload); };
   const refresh = () => { if (controller) send('odwd:state', full(controller.state())); };
 
@@ -75,8 +123,53 @@ function start() {
     });
   }
 
+  // After five minutes without use, so that nobody else saves into this account.
+  async function logOut() {
+    if (!entered || loggingOut) return;
+    loggingOut = true;
+    try {
+      // Only a paused run, or one waiting for Save, can be running here.
+      if (controller.state().running) {
+        await controller.dispatch({ type: 'stop' });
+        await controller.idle();
+      }
+      const wasIn = await driver.peek().then((page) => !page.loggedOut, () => true);
+      if (wasIn) await driver.logout().catch(() => {}); // ends the session on the site
+      await site.clearStorageData(); // and forgets it here, whatever the site did
+      await site.clearAuthCache();
+      send('odwd:idle');
+      await view.webContents.loadURL(home).catch(() => {});
+      if (wasIn) await controller.dispatch({ type: 'idleLogout', minutes: Math.max(1, Math.round(IDLE_MS / 60000)) });
+    } finally {
+      loggingOut = false;
+    }
+  }
+
+  function watchIdle() {
+    // Used: the app is the active window and the mouse or keyboard moved just now.
+    const using = dev && process.env.ODWD_IDLE_MS
+      ? () => global.odwdTestUsing === true // the test says when the app is in use
+      : () => !!win && win.isFocused() && powerMonitor.getSystemIdleTime() < 2;
+    const watch = createIdleWatch({
+      limitMs: IDLE_MS, now: () => Date.now(), isActive: using,
+      isBusy: () => {
+        const { running, run } = controller.state();
+        return loggingOut || (running && !(run && (run.paused || run.event.type === 'waiting')));
+      },
+      onIdle: () => { logOut().catch(() => {}); }
+    });
+    const timer = setInterval(() => { if (win) watch.tick(); }, Math.min(1000, IDLE_MS / 4));
+    win.on('closed', () => clearInterval(timer));
+  }
+
+  function checkForUpdate() {
+    if (!updater) return;
+    if (updater.state().status !== 'ready') U.cleanup(program);
+    updater.check();
+  }
+
   function createWindow() {
-    const site = session.fromPartition('odwd-site');
+    site = session.fromPartition('odwd-site');
     site.webRequest.onBeforeRequest((details, callback) => {
       const allowed = isAllowed(details, siteHost);
       if (!allowed && /^https?:/i.test(details.url)) {
@@ -102,9 +195,9 @@ function start() {
     const web = view.webContents;
     controller = createController({
       store: createStore(data.dir),
-      driver: createDriver(web),
+      driver: (driver = createDriver(web)),
       now: () => new Date(),
-      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      sleep,
       emit: (state) => send('odwd:state', full(state)),
       warning: data.warning
     });
@@ -147,6 +240,14 @@ function start() {
     entered = true;
     showSite(true);
     view.webContents.loadURL(home).catch(() => {});
+    watchIdle();
+    setTimeout(checkForUpdate, 3000);
+  });
+  ipcMain.on('odwd:update-check', (event) => { if (fromPanel(event)) checkForUpdate(); });
+  ipcMain.on('odwd:update-restart', (event) => {
+    if (!fromPanel(event) || controller.state().running || !updater || updater.state().status !== 'ready') return;
+    relaunch = true;
+    app.quit();
   });
   ipcMain.on('odwd:show-site', (event, visible) => { if (fromPanel(event) && entered) showSite(!!visible); });
   ipcMain.handle('odwd:state', (event) => (fromPanel(event) ? full(controller.state()) : null));
@@ -162,6 +263,15 @@ function start() {
   });
   app.on('window-all-closed', () => app.quit());
   app.on('will-quit', () => {
+    // A downloaded update installs itself once this program has closed.
+    if (updater && updater.state().status === 'ready') {
+      try {
+        const env = { ...process.env, ODWD_APPLY_TARGET: program, ODWD_APPLY_RELAUNCH: relaunch ? '1' : '' };
+        startDetached(updater.file(), env, ['--apply-update']);
+      } catch (error) {
+        // It is downloaded again at the next start.
+      }
+    }
     try {
       if (!(dev && process.env.ODWD_DATA)) fs.rmSync(sessionDir, { recursive: true, force: true });
     } catch (error) {

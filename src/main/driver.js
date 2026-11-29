@@ -57,6 +57,14 @@ function createDriver(web) {
       await ready();
     },
 
+    // Clicks the site's own Logout link, if the page has one.
+    async logout() {
+      if (!(await answer('openLogout'))) return false;
+      await sleep(500);
+      await ready();
+      return true;
+    },
+
     // Looks at the current page without moving anywhere.
     peek: () => answer('probe'),
 

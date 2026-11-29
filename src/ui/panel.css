@@ -73,6 +73,10 @@ header { border-bottom: 2px solid var(--edge-light); }
 #notice { padding: 0 8px; max-height: 14vh; overflow: auto; color: var(--warn); white-space: pre-line; overflow-wrap: anywhere; }
 #notice:not(:empty) { padding-bottom: 5px; }
 
+#update { display: flex; align-items: center; gap: 6px; margin: 0 8px 6px; padding: 4px 6px; border: 1px solid var(--cyan); color: var(--cyan); }
+#update span { flex: 1; min-width: 0; }
+#update button { flex: none; }
+
 /* Duty list, in a sunken window */
 main {
   flex: 1; min-height: 60px; overflow: auto; margin: 0 6px 6px; padding: 0 6px 6px; background: #0a0519;

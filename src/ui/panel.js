@@ -166,6 +166,34 @@
     if (duty) openPreview('How this duty will look in your logs. Nothing is sent from here.', [[duty, duty.entries]], null);
   }
 
+  /* Updates */
+
+  function updateText(update) {
+    const next = 'Version ' + update.version;
+    return {
+      checking: 'Checking for a newer version…',
+      downloading: next + ' is downloading… ' + update.percent + '%',
+      ready: next + ' is ready. It installs when you close the app.',
+      current: 'You have the newest version.',
+      failed: 'Could not update. Check the internet and try again.',
+      idle: '',
+      off: 'Updates work in the portable app only.'
+    }[update.status];
+  }
+
+  function renderUpdate(running) {
+    const update = state.update;
+    const shown = update.status === 'downloading' || update.status === 'ready';
+    $('#update').hidden = !shown;
+    $('#update span').textContent = shown ? updateText(update) : '';
+    $('#update-restart').hidden = update.status !== 'ready';
+    $('#update-restart').disabled = running;
+    const status = $('#update-status'); // in the About page, when open
+    if (status) status.textContent = updateText(update);
+    const check = $('#check-update');
+    if (check) check.disabled = ['checking', 'downloading', 'ready', 'off'].includes(update.status);
+  }
+
   /* Duty list */
 
   function entryView(duty, item) {
@@ -327,6 +355,7 @@
     const notices = [localNotice, state.warning, state.siteError,
       state.blocked.length ? 'Blocked: ' + state.blocked.join(', ') : ''].filter(Boolean);
     $('#notice').textContent = notices.join('\n');
+    renderUpdate(running);
 
     const picked = state.duties.filter((d) => d.selected).length;
     $('#duty-count').textContent = state.duties.length ? picked + ' of ' + state.duties.length + ' selected' : 'No duties yet. Import a report or add one.';
@@ -440,8 +469,12 @@
       h('p', { text: 'Types Online Work Diary entries for the Laboratory, Nurse and Nurse Attendant sections.' }),
       h('p', { text: 'Made by sago.' }),
       h('p', { class: 'problem future', text: 'It is a typing helper, not an excuse to get lazy. Enter only work you really did, and read every entry before it is saved.' }),
+      h('h3', { text: 'Updates' }),
+      h('p', { id: 'update-status', role: 'status' }),
+      h('button', { type: 'button', id: 'check-update', text: 'Check for updates', onclick: () => odwd.checkUpdate() }),
       h('p', { class: 'muted', text: 'Built with Electron and PDF.js.' })
     ], 'about-close', 'Close');
+    renderUpdate(state.running);
   }
 
   function showSheet(title, fields, saveId, onSave) {
@@ -698,6 +731,10 @@
     if (go) go();
   };
 
+  $('#update-restart').onclick = () => odwd.restartUpdate();
+  // Logged out for being idle: a preview left open must not be able to send anything. A form
+  // being filled in stays, so typed numbers are not lost.
+  odwd.onIdle(closePreview);
   odwd.onState(update);
   odwd.onHotkey((key) => {
     if (!state) return;
