@@ -62,7 +62,32 @@ function createController({ store, driver, now, emit, sleep, warning = '' }) {
     }))
   });
 
-  const state = () => ({ settings, duties: duties.map(view), skipped, warning: message, site, run, running: !!runner || busy, checkOk, dataDir: store.dir });
+  // Deleting duties in bulk. "Saved" means the last read of the logs found every entry of the duty. A duty with an
+  // entry whose save was never confirmed is always kept: the logs may still show it later.
+  const unsure = (duty) => {
+    const marks = marksFor(duty);
+    return duty.entries.some((e) => e.unconfirmed && marks[e.id] !== 'logged');
+  };
+  const savedOnSite = (duty) => {
+    const marks = marksFor(duty);
+    return duty.entries.length > 0 && duty.entries.every((e) => marks[e.id] === 'logged');
+  };
+  const CHOICES = { saved: savedOnSite, ticked: (duty) => !!duty.selected, all: () => true };
+
+  function cleanupPlan(which) {
+    const chosen = duties.filter(CHOICES[which]);
+    return { remove: chosen.filter((d) => !unsure(d)), keep: chosen.filter(unsure) };
+  }
+
+  const cleanupCounts = () => Object.fromEntries(Object.keys(CHOICES).map((which) => {
+    const plan = cleanupPlan(which);
+    return [which, { remove: plan.remove.length, keep: plan.keep.length }];
+  }));
+
+  const state = () => ({
+    settings, duties: duties.map(view), skipped, warning: message, site, run, running: !!runner || busy, checkOk,
+    cleanup: cleanupCounts(), dataDir: store.dir
+  });
   const publish = () => emit(state());
 
   function save() {
@@ -103,6 +128,19 @@ function createController({ store, driver, now, emit, sleep, warning = '' }) {
     },
     addDuty(a) { skipped = addDuties([D.createDuty({ category: settings.category, ...a.input }, settings)]); },
     deleteDuty(a) { duties = duties.filter((d) => d.id !== a.id); },
+    // Only the list in this app is edited; nothing on the diary site is touched.
+    deleteDuties(a) {
+      if (!Object.prototype.hasOwnProperty.call(CHOICES, a.which)) throw new Error('Choose which duties to delete.');
+      const { remove, keep } = cleanupPlan(a.which);
+      const gone = new Set(remove);
+      duties = duties.filter((d) => !gone.has(d));
+      const count = (n) => n + (n === 1 ? ' duty' : ' duties');
+      const parts = [remove.length
+        ? 'Deleted ' + count(remove.length) + (a.which === 'saved' ? ' saved on the site' : '') + '.'
+        : keep.length ? 'Nothing deleted.' : 'Nothing to delete.'];
+      if (keep.length) parts.push('Kept ' + count(keep.length) + ' with an entry not confirmed yet: check your logs on the site first.');
+      message = parts.join(' ');
+    },
     select(a) { edit(a.id, (d) => ({ ...d, selected: !!a.value })); },
     setTimes(a) { edit(a.dutyId, (d) => D.setTimes(d, a.entryId, a.start, a.end)); },
     setText(a) { edit(a.dutyId, (d) => D.setText(d, a.entryId, a.text)); },

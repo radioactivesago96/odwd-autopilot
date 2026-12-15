@@ -395,6 +395,7 @@
     $('#section').title = 'Your section: ' + CATEGORY_NAMES[section] + '. Click to change it.';
     $('#section').disabled = running;
     // Reports that can be imported are laboratory reports.
+    $('#delete-duties').disabled = running || !state.duties.length;
     $('#import').disabled = running || section !== 'lab';
     $('#import').title = section !== 'lab' ? 'Import is for laboratory reports' : '';
     const auto = $('#auto');
@@ -450,6 +451,51 @@
       ...content,
       h('div', { class: 'row sticky' }, h('button', { type: 'button', id: closeId, text: closeText, onclick: closeSheet }))));
     $('#sheet').hidden = false;
+  }
+
+  // Deleting duties in bulk. Only this list changes; the diary site is never touched.
+  let confirming = null; // the choice waiting for its second click
+
+  function showDeleteSheet() {
+    const counts = state.cleanup;
+    const CHOICES = [
+      ['saved', 'Already saved on the site', 'Duties whose entries are all in your logs. The safe clean-up: nothing is lost.'],
+      ['ticked', 'Ticked duties', 'The duties with a tick in the list.'],
+      ['all', 'Every duty', 'The whole list.']
+    ];
+    const rows = CHOICES.map(([which, title, help]) => {
+      const { remove, keep } = counts[which];
+      return h('div', { class: 'delete-row' },
+        h('div', {}, h('b', { text: title + ' (' + remove + ')' }),
+          h('p', { class: 'muted', text: help + (keep ? ' ' + keep + (keep === 1 ? ' duty' : ' duties') + ' with an entry not confirmed yet will be kept.' : '') })),
+        h('button', {
+          type: 'button', class: 'danger', data: { delete: which }, disabled: remove === 0,
+          text: confirming === which ? 'Click again' : 'Delete', onclick: () => confirmDelete(which)
+        }));
+    });
+    showPage('Delete duties', [
+      h('p', { class: 'muted', text: 'This only removes duties from this list. Nothing on the diary site is deleted.' }),
+      state.site === 'ready' ? null : h('p', { class: 'problem future', text: 'Log in on the site and press Check site to find the duties already saved there.' }),
+      ...rows
+    ], 'delete-close', 'Close');
+  }
+
+  function confirmDelete(which) {
+    if (confirming !== which) {
+      confirming = which;
+      showDeleteSheet();
+      return;
+    }
+    confirming = null;
+    closeSheet();
+    send({ type: 'deleteDuties', which });
+  }
+
+  async function openDeleteSheet() {
+    // The duties already on the site are found from the logs, so they are read first.
+    if (state.site === 'ready') await send({ type: 'check' });
+    confirming = null;
+    showDeleteSheet();
   }
 
   function sectionSheet() {
@@ -715,6 +761,7 @@
   const selectAll = async (value) => { for (const d of state.duties) if (d.selected !== value) await send({ type: 'select', id: d.id, value }); };
   $('#select-all').onclick = () => selectAll(true);
   $('#select-none').onclick = () => selectAll(false);
+  $('#delete-duties').onclick = openDeleteSheet;
   for (const el of document.querySelectorAll('.speed button')) {
     el.onclick = () => send({ type: 'settings', patch: { speed: el.dataset.speed } });
   }

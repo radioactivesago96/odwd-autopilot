@@ -292,7 +292,7 @@ async function main() {
   console.log('about');
   await click('#about');
   await until('logo', () => ui('const img = document.querySelector("#logo"); return !!img && img.complete && img.naturalWidth === 480'), 3000);
-  assert.match(await text('#sheet'), /ODWD Autopilot 1\.7\.0/);
+  assert.match(await text('#sheet'), /ODWD Autopilot 1\.8\.0/);
   assert.match(await text('#sheet'), /Made by sago/);
   await shot('6f-about.png');
   await click('#about-close');
@@ -333,6 +333,35 @@ async function main() {
   assert.equal(await ui('const r = document.querySelector("#auto").getBoundingClientRect(); return r.bottom <= window.innerHeight && r.right <= 340'), true);
   await shot('8-small.png');
   await siteFillsItsSpace('smallest window');
+
+  console.log('delete duties');
+  const listed = await count('.duty');
+  const sentBefore = server.saved().length;
+  await click('#delete-duties');
+  await until('delete sheet', () => ui('return !!document.querySelector("#sheet [data-delete]")'));
+  assert.match(await text('#sheet h2'), /Delete duties/);
+  assert.match(await text('#sheet'), /Nothing on the diary site is deleted/);
+  const savedCount = Number((await text('#sheet')).match(/Already saved on the site \((\d+)\)/)[1]);
+  assert.ok(savedCount >= 1, 'the duty saved earlier is found from the logs');
+  assert.equal(await count('.duty .badge.saved'), savedCount, 'the sheet agrees with the SAVED badges');
+  await shot('9-delete.png');
+  await click('#sheet [data-delete="saved"]');
+  assert.equal(await text('#sheet [data-delete="saved"]'), 'Click again');
+  assert.equal(await count('.duty'), listed, 'one click deletes nothing');
+  await click('#sheet [data-delete="saved"]');
+  await until('saved duties gone', async () => (await count('.duty')) === listed - savedCount);
+  assert.equal(await count('.duty .badge.saved'), 0);
+  assert.match(await text('#notice'), new RegExp('Deleted ' + savedCount + ' dut[a-z]+ saved on the site'));
+  assert.equal(await count('#sheet:not([hidden])'), 0);
+  await click('#delete-duties');
+  await until('delete sheet again', () => ui('return !!document.querySelector("#sheet [data-delete]")'));
+  assert.equal(await ui('return document.querySelector("#sheet [data-delete=\\"saved\\"]").disabled'), true, 'nothing saved is left to delete');
+  await click('#sheet [data-delete="all"]');
+  await click('#sheet [data-delete="all"]');
+  await until('list empty', async () => (await count('.duty')) === 0);
+  assert.match(await text('#duty-count'), /No duties yet/);
+  assert.equal(await ui('return document.querySelector("#delete-duties").disabled'), true);
+  assert.equal(server.saved().length, sentBefore, 'nothing on the diary changed');
 
   console.log('skipping the splash');
   panel.reload();

@@ -361,6 +361,90 @@ test('an unconfirmed save is stored, shown, and protects the duty from re-import
   assert.equal(state.duties[0].id, duty.id);
 });
 
+// Bulk delete: three choices. It only edits the list; it never touches the site or a duty with an unconfirmed save.
+async function savedAndWaiting() {
+  const made = setup();
+  const { controller } = made;
+  for (const date of ['2026-11-01', '2026-11-03', '2026-11-05']) await add(controller, date);
+  const byDate = (d) => controller.state().duties.find((duty) => duty.date === d).id;
+  await controller.dispatch({ type: 'select', id: byDate('2026-11-05'), value: false });
+  await controller.dispatch({ type: 'autopilot' }); // saves November 1 and 3
+  await controller.idle();
+  // Now November 3 (saved) and 5 (not sent) are ticked, and November 1 (saved) is not.
+  await controller.dispatch({ type: 'select', id: byDate('2026-11-01'), value: false });
+  await controller.dispatch({ type: 'select', id: byDate('2026-11-05'), value: true });
+  return made;
+}
+const dates = (c) => c.state().duties.map((d) => d.date);
+
+test('the delete choices say how many duties each would remove', async () => {
+  const { controller } = await savedAndWaiting();
+  assert.deepEqual(controller.state().cleanup, { saved: { remove: 2, keep: 0 }, ticked: { remove: 2, keep: 0 }, all: { remove: 3, keep: 0 } });
+});
+
+test('deleting the saved duties removes only those already on the site', async () => {
+  const { controller, calls, rows, dir } = await savedAndWaiting();
+  const before = calls.length;
+  const onSite = JSON.stringify(rows);
+  const state = await controller.dispatch({ type: 'deleteDuties', which: 'saved' });
+  assert.deepEqual(dates(controller), ['2026-11-05']);
+  assert.equal(state.warning, 'Deleted 2 duties saved on the site.');
+  assert.deepEqual(createStore(dir).load().duties.map((d) => d.date), ['2026-11-05'], 'kept in the saved data');
+  assert.deepEqual(calls.slice(before), [], 'the site was not asked anything');
+  assert.equal(JSON.stringify(rows), onSite, 'nothing on the site changed');
+});
+
+test('deleting the ticked duties removes them, saved or not', async () => {
+  const { controller } = await savedAndWaiting();
+  const state = await controller.dispatch({ type: 'deleteDuties', which: 'ticked' });
+  assert.deepEqual(dates(controller), ['2026-11-01']);
+  assert.equal(state.warning, 'Deleted 2 duties.');
+});
+
+test('deleting everything empties the list', async () => {
+  const { controller } = await savedAndWaiting();
+  const state = await controller.dispatch({ type: 'deleteDuties', which: 'all' });
+  assert.deepEqual(state.duties, []);
+  assert.equal(state.warning, 'Deleted 3 duties.');
+  assert.deepEqual(state.cleanup.all, { remove: 0, keep: 0 });
+});
+
+test('a duty with an entry not confirmed yet is never deleted', async () => {
+  const { controller, driver } = setup();
+  await add(controller, '2026-11-01');
+  driver.silentFail = true;
+  await controller.dispatch({ type: 'autopilot' });
+  await controller.idle();
+  driver.silentFail = false;
+  await add(controller, '2026-11-03');
+  assert.deepEqual(controller.state().cleanup.all, { remove: 1, keep: 1 });
+  const state = await controller.dispatch({ type: 'deleteDuties', which: 'all' });
+  assert.deepEqual(dates(controller), ['2026-11-01']);
+  assert.equal(state.warning, 'Deleted 1 duty. Kept 1 duty with an entry not confirmed yet: check your logs on the site first.');
+  const only = await controller.dispatch({ type: 'deleteDuties', which: 'ticked' });
+  assert.deepEqual(dates(controller), ['2026-11-01']);
+  assert.match(only.warning, /^Nothing deleted\. Kept 1 duty/);
+});
+
+test('nothing is called saved before the site has been read', async () => {
+  const { controller } = setup();
+  await add(controller);
+  assert.deepEqual(controller.state().cleanup.saved, { remove: 0, keep: 0 });
+  const state = await controller.dispatch({ type: 'deleteDuties', which: 'saved' });
+  assert.equal(state.duties.length, 1);
+  assert.equal(state.warning, 'Nothing to delete.');
+});
+
+test('an unknown delete choice deletes nothing', async () => {
+  const { controller } = setup();
+  await add(controller);
+  for (const which of [undefined, 'imports', 'ALL', '']) {
+    const state = await controller.dispatch({ type: 'deleteDuties', which });
+    assert.equal(state.duties.length, 1);
+    assert.match(state.warning, /Choose which duties to delete/);
+  }
+});
+
 test('wording and the old early start from an older version are replaced', () => {
   const dir = temp();
   fs.writeFileSync(path.join(dir, 'data.json'), JSON.stringify({ settings: { minutesEarly: 15, endAfter: 20, templates: { prep: 'Mine {name}' } }, duties: [] }));

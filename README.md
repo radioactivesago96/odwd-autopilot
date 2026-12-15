@@ -132,6 +132,11 @@ time it names.
 - Wording saved by an earlier version is replaced by the new style.
 - Counts are used exactly as imported or typed. Nothing is random.
 - An entry cannot be sent before its end time has passed.
+- **Delete…** (beside **All** and **None**) takes duties out of the list, so the app never types them
+  again. Choose **Already saved on the site** (the app reads your logs first; nothing is lost),
+  **Ticked duties** or **Every duty**, and click twice. It only changes the list: nothing on the
+  diary site is deleted. A duty with an entry whose save was not confirmed yet is always kept; check
+  your logs first.
 
 ## When it stops
 The app stops on a site error, a logout, a changed form, or when it cannot confirm a save. It
@@ -139,7 +144,8 @@ never presses Save a second time for the same entry without reading your logs fi
 message, fix the cause, and press F8 again: entries already on the site are skipped.
 
 **Possible duplicate** means a logged entry may be this one (for example you changed its time
-after saving). It is skipped unless you switch on **Send it anyway**.
+after saving). It is skipped unless you switch on **Send it anyway**. To stop the app trying duties
+that are already on the site, press **Delete…** and choose **Already saved on the site**.
 
 **Not confirmed** means Save was pressed but the logs did not show the entry. Check your logs on
 the site; switch on **Send it anyway** only if it is really missing.
